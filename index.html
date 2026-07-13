@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jersey Factory Pro — the back panel is the bottleneck</title>
+<meta name="description" content="Windows software for jersey print shops. Roster in, print-ready panels out. Batch-generate name/number back panels at 300 DPI, bulk-optimized fronts and sleeves.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#EDEAE2; --paper-2:#F6F4EF; --ink:#14130F; --ink-soft:#5A574E;
+  --rule:#C9C4B7; --cyan:#00A8C8; --magenta:#D6006E; --yellow:#F2C200;
+  --press:#1B1A16;
+  --mono:'IBM Plex Mono',ui-monospace,monospace;
+  --sans:'Archivo',system-ui,sans-serif;
+  --block:'Archivo Black',var(--sans);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  font-family:var(--sans); color:var(--ink); background:var(--paper);
+  -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  background-image:
+    radial-gradient(rgba(20,19,15,.045) 1px, transparent 1px),
+    radial-gradient(rgba(20,19,15,.025) 1px, transparent 1px);
+  background-size:4px 4px, 4px 4px;
+  background-position:0 0, 2px 2px;
+}
+
+/* ---------- inch ruler edges (the sheet) ---------- */
+.ruler{position:fixed;z-index:40;background:var(--paper-2);border-color:var(--rule);
+  font-family:var(--mono);font-size:8px;color:var(--ink-soft);pointer-events:none}
+.ruler-t{top:0;left:0;right:0;height:22px;border-bottom:1px solid var(--rule);
+  background-image:repeating-linear-gradient(90deg,var(--rule) 0 1px,transparent 1px 24px);
+  background-position:bottom;background-size:24px 6px;background-repeat:repeat-x}
+.ruler-l{top:0;bottom:0;left:0;width:22px;border-right:1px solid var(--rule);
+  background-image:repeating-linear-gradient(180deg,var(--rule) 0 1px,transparent 1px 24px);
+  background-position:right;background-size:6px 24px;background-repeat:repeat-y}
+.ruler-t::after{content:'0  1  2  3  4  5  6  7  8  9  10  11  12  13  14  15  16  17  18  19  20  21  22  23  24 IN';
+  position:absolute;left:26px;top:5px;letter-spacing:12.5px;white-space:nowrap;opacity:.55}
+
+.sheet{padding:22px 0 0 22px;position:relative;z-index:1}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+
+/* ---------- job ticket header ---------- */
+header{border-bottom:1px solid var(--rule);position:sticky;top:22px;z-index:30;
+  background:rgba(237,234,226,.92);backdrop-filter:blur(6px)}
+.ticket{display:flex;align-items:center;gap:18px;padding:11px 28px;max-width:1180px;margin:0 auto;
+  font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.brand{font-family:var(--block);font-size:15px;letter-spacing:-.02em;text-transform:none;
+  display:flex;align-items:center;gap:8px}
+.brand .reg{width:11px;height:11px;border-radius:50%;
+  background:conic-gradient(var(--cyan) 0 25%,var(--magenta) 0 50%,var(--yellow) 0 75%,var(--press) 0);
+  box-shadow:0 0 0 1px var(--ink) inset}
+.tk{color:var(--ink-soft);white-space:nowrap}
+.tk b{color:var(--ink);font-weight:600}
+.spacer{flex:1}
+.hdr-cta{font-family:var(--mono);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;
+  background:var(--ink);color:var(--paper-2);padding:8px 14px;text-decoration:none;
+  box-shadow:3px 3px 0 var(--magenta);transition:.12s}
+.hdr-cta:hover{transform:translate(1px,1px);box-shadow:2px 2px 0 var(--magenta)}
+@media(max-width:900px){.tk.hide-sm{display:none}}
+
+/* ---------- section frame w/ crop marks ---------- */
+.panel{position:relative;padding:74px 0}
+.panel + .panel{border-top:1px dashed var(--rule)}
+.crop{position:absolute;width:15px;height:15px;pointer-events:none}
+.crop::before,.crop::after{content:'';position:absolute;background:var(--ink);opacity:.5}
+.crop::before{width:15px;height:1px;top:0;left:0}
+.crop::after{width:1px;height:15px;top:0;left:0}
+.crop.tl{top:18px;left:0}
+.crop.tr{top:18px;right:0;transform:scaleX(-1)}
+.crop.bl{bottom:18px;left:0;transform:scaleY(-1)}
+.crop.br{bottom:18px;right:0;transform:scale(-1)}
+
+.lbl{font-family:var(--mono);font-size:10px;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--ink-soft);display:flex;align-items:center;gap:10px;margin-bottom:22px}
+.lbl::after{content:'';flex:1;height:1px;background:var(--rule)}
+.lbl b{color:var(--magenta);font-weight:600}
+
+h1{font-family:var(--block);font-size:clamp(38px,5.6vw,68px);line-height:.94;letter-spacing:-.03em;
+  text-transform:uppercase}
+h1 .strike{position:relative;color:var(--ink-soft)}
+h1 .strike::after{content:'';position:absolute;left:-2%;right:-2%;top:52%;height:5px;background:var(--magenta);
+  transform:rotate(-1.4deg)}
+h2{font-family:var(--block);font-size:clamp(26px,3.2vw,38px);line-height:1;letter-spacing:-.02em;
+  text-transform:uppercase;margin-bottom:14px}
+.lede{font-size:17px;line-height:1.55;color:var(--ink-soft);max-width:46ch;margin-top:22px}
+.lede b{color:var(--ink);font-weight:600}
+
+/* ---------- hero ---------- */
+.hero{display:grid;grid-template-columns:1fr 1.05fr;gap:56px;align-items:start}
+@media(max-width:960px){.hero{grid-template-columns:1fr;gap:40px}}
+.cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px;align-items:center}
+.btn{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;
+  padding:15px 22px;text-decoration:none;display:inline-flex;align-items:center;gap:9px;transition:.12s;border:1px solid var(--ink)}
+.btn-1{background:var(--ink);color:var(--paper-2);box-shadow:5px 5px 0 var(--cyan)}
+.btn-1:hover{transform:translate(2px,2px);box-shadow:3px 3px 0 var(--cyan)}
+.btn-2{background:transparent;color:var(--ink)}
+.btn-2:hover{background:var(--ink);color:var(--paper-2)}
+.fine{font-family:var(--mono);font-size:11px;color:var(--ink-soft);margin-top:16px;line-height:1.7}
+.fine .dot{color:var(--magenta)}
+
+/* ---------- the press / interactive proof ---------- */
+.press{background:var(--press);border:1px solid var(--ink);position:relative;
+  box-shadow:10px 10px 0 rgba(20,19,15,.14)}
+.press-bar{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid #2E2C26;
+  font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#8A8577}
+.dots{display:flex;gap:5px}
+.dots i{width:8px;height:8px;border-radius:50%;display:block}
+.stage{position:relative;padding:22px;display:grid;place-items:center;min-height:420px;
+  background:
+    linear-gradient(#232119 1px,transparent 1px) 0 0/100% 26px,
+    linear-gradient(90deg,#232119 1px,transparent 1px) 0 0/26px 100%,
+    var(--press);
+  cursor:crosshair;overflow:hidden}
+#jersey{max-height:430px;width:auto;display:block;filter:drop-shadow(0 16px 30px rgba(0,0,0,.5))}
+/* HUD — mirrors the in-app template details card */
+.hud{position:absolute;top:14px;left:14px;background:rgba(12,11,9,.72);border:1px solid #35322A;
+  backdrop-filter:blur(9px);padding:9px 11px;font-family:var(--mono);font-size:10px;line-height:1.65;
+  color:#9C978A;letter-spacing:.03em;pointer-events:none;min-width:168px}
+.hud b{color:#EDEAE2;font-weight:500}
+.hud .k{color:#5F5B51}
+.hud .accent{color:#97FC78}
+.hud .sw{display:inline-block;width:8px;height:8px;border:1px solid #4A463D;vertical-align:-1px;margin-right:5px}
+.bleed{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);font-family:var(--mono);font-size:10px;
+  letter-spacing:.16em;text-transform:uppercase;background:var(--magenta);color:#fff;padding:5px 10px;
+  opacity:0;transition:.18s;pointer-events:none;white-space:nowrap}
+.bleed.on{opacity:1}
+.bleed.ok{background:#1E7A3C}
+
+/* controls */
+.deck{border-top:1px solid #2E2C26;padding:16px;display:grid;grid-template-columns:1fr 1fr;gap:14px 18px;
+  background:#191811}
+@media(max-width:520px){.deck{grid-template-columns:1fr}}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld > span{font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:#7C7769}
+.fld input[type=text]{background:#0E0D0A;border:1px solid #33302A;color:#EDEAE2;padding:9px 10px;
+  font-family:var(--mono);font-size:13px;letter-spacing:.08em;text-transform:uppercase;outline:none;width:100%}
+.fld input[type=text]:focus{border-color:#97FC78}
+.swatches{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=color]{-webkit-appearance:none;appearance:none;width:34px;height:34px;padding:0;border:1px solid #4A463D;
+  background:none;cursor:pointer}
+input[type=color]::-webkit-color-swatch-wrapper{padding:2px}
+input[type=color]::-webkit-color-swatch{border:none}
+.toggles{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid #2E2C26;padding-top:14px}
+.tg{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#7C7769;
+  border:1px solid #33302A;padding:8px 11px;cursor:pointer;user-select:none;display:flex;align-items:center;gap:7px;
+  transition:.12s;background:#0E0D0A}
+.tg:hover{border-color:#5C574C}
+.tg input{display:none}
+.tg .box{width:9px;height:9px;border:1px solid #555044;display:block}
+.tg.on{color:#0E0D0A;background:#97FC78;border-color:#97FC78}
+.tg.on .box{background:#0E0D0A;border-color:#0E0D0A}
+.hint{grid-column:1/-1;font-family:var(--mono);font-size:10px;color:#5F5B51;line-height:1.6}
+
+/* ---------- the math (roster → output) ---------- */
+.math{display:grid;grid-template-columns:.85fr 1.15fr;gap:48px;align-items:start}
+@media(max-width:960px){.math{grid-template-columns:1fr;gap:32px}}
+textarea{width:100%;height:190px;background:var(--paper-2);border:1px solid var(--ink);padding:14px;
+  font-family:var(--mono);font-size:12.5px;line-height:1.85;color:var(--ink);outline:none;resize:vertical;
+  box-shadow:5px 5px 0 rgba(20,19,15,.1)}
+textarea:focus{box-shadow:5px 5px 0 var(--cyan)}
+.tally{border:1px solid var(--ink);background:var(--paper-2);box-shadow:5px 5px 0 rgba(20,19,15,.1)}
+.tally-h{display:flex;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--ink);
+  font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;background:var(--ink);color:var(--paper-2)}
+.row{display:flex;align-items:baseline;gap:12px;padding:13px 14px;border-bottom:1px dashed var(--rule);
+  font-family:var(--mono);font-size:12px}
+.row .n{font-family:var(--block);font-size:22px;min-width:52px;letter-spacing:-.02em}
+.row .t{flex:1;color:var(--ink-soft);line-height:1.5}
+.row .t b{color:var(--ink);font-weight:600;text-transform:uppercase;font-size:11px;letter-spacing:.06em;
+  display:block;margin-bottom:2px}
+.row.sum{background:var(--yellow);border-bottom:none;border-top:2px solid var(--ink)}
+.row.sum .t b{color:var(--ink)}
+.files{display:flex;flex-wrap:wrap;gap:5px;padding:12px 14px;border-bottom:1px dashed var(--rule)}
+.chip{font-family:var(--mono);font-size:10px;padding:3px 7px;border:1px solid var(--rule);background:var(--paper);
+  color:var(--ink-soft);white-space:nowrap}
+.chip.b{border-color:var(--magenta);color:var(--magenta)}
+.chip.f{border-color:var(--cyan);color:var(--cyan)}
+.chip.s{border-color:var(--ink-soft)}
+.chip.more{border:none;color:var(--ink-soft)}
+
+/* ---------- spec sheet ---------- */
+.specs{border-top:1px solid var(--ink)}
+.spec{display:grid;grid-template-columns:44px 1.1fr 2fr;gap:20px;padding:22px 6px;
+  border-bottom:1px solid var(--rule);align-items:start;transition:.15s}
+.spec:hover{background:var(--paper-2);padding-left:14px}
+.spec .no{font-family:var(--mono);font-size:11px;color:var(--magenta);font-weight:600;padding-top:3px}
+.spec h3{font-family:var(--block);font-size:16px;text-transform:uppercase;letter-spacing:-.01em;line-height:1.25}
+.spec p{font-size:14.5px;line-height:1.6;color:var(--ink-soft)}
+.spec p code{font-family:var(--mono);font-size:12.5px;background:var(--paper-2);border:1px solid var(--rule);
+  padding:1px 5px;color:var(--ink)}
+@media(max-width:760px){.spec{grid-template-columns:34px 1fr;gap:8px 14px}.spec p{grid-column:2}}
+
+/* ---------- install / price ---------- */
+.out{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--ink);
+  box-shadow:8px 8px 0 rgba(20,19,15,.12)}
+@media(max-width:760px){.out{grid-template-columns:1fr}}
+.out > div{padding:34px}
+.out .l{background:var(--paper-2);border-right:1px solid var(--ink)}
+.out .r{background:var(--press);color:#B9B4A6}
+@media(max-width:760px){.out .l{border-right:none;border-bottom:1px solid var(--ink)}}
+.out .r h2{color:var(--paper-2)}
+.reqs{font-family:var(--mono);font-size:12px;line-height:2;color:var(--ink-soft);margin-top:6px}
+.reqs b{color:var(--ink)}
+.out .r .reqs{color:#8A8577}.out .r .reqs b{color:#EDEAE2}
+.big{font-family:var(--block);font-size:42px;line-height:1;letter-spacing:-.02em;margin:4px 0 10px}
+
+footer{border-top:1px solid var(--ink);padding:26px 0 40px;font-family:var(--mono);font-size:11px;
+  color:var(--ink-soft);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:center}
+footer a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--rule)}
+footer a:hover{border-color:var(--magenta);color:var(--magenta)}
+.colophon{display:flex;gap:6px;align-items:center}
+.colophon i{width:9px;height:9px;display:block}
+</style>
+</head>
+<body>
+
+<div class="ruler ruler-t"></div>
+<div class="ruler ruler-l"></div>
+
+<div class="sheet">
+<header>
+  <div class="ticket">
+    <span class="brand"><span class="reg"></span>Jersey Factory Pro</span>
+    <span class="tk hide-sm">Job&nbsp;<b>#JFP-1.5</b></span>
+    <span class="tk hide-sm">Media&nbsp;<b>Windows</b></span>
+    <span class="tk hide-sm">Res&nbsp;<b>300 DPI</b></span>
+    <span class="spacer"></span>
+    <a class="hdr-cta" href="#install">Download →</a>
+  </div>
+</header>
+
+<main class="wrap">
+
+<!-- ============ HERO ============ -->
+<section class="panel">
+  <i class="crop tl"></i><i class="crop tr"></i>
+  <div class="hero">
+    <div>
+      <div class="lbl"><b>01</b> The back panel is the bottleneck</div>
+      <h1>Thirty players.<br>Thirty back panels.<br><span class="strike">One afternoon.</span></h1>
+      <p class="lede">Every jersey back is a one-off: different name, different number, same three hours in Photoshop. Jersey Factory Pro takes the roster and hands back <b>print-ready panels at the template's real DPI</b> — names squashed to fit, numbers aligned, fronts and sleeves bulk-optimized by size.</p>
+      <div class="cta-row">
+        <a class="btn btn-1" href="#install">Download for Windows</a>
+        <a class="btn btn-2" href="#math">See the file math</a>
+      </div>
+      <p class="fine"><span class="dot">●</span> 3-day full trial, no account, no card.<br><span class="dot">●</span> Runs offline. Your rosters never leave the machine.</p>
+    </div>
+
+    <!-- interactive proof -->
+    <div class="press">
+      <div class="press-bar">
+        <span class="dots"><i style="background:#00A8C8"></i><i style="background:#D6006E"></i><i style="background:#F2C200"></i></span>
+        <span>Live proof — back panel</span>
+        <span class="spacer"></span>
+        <span id="dims">18.0" × 22.8"</span>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="hud">
+          <div><span class="k">FILE</span> <b id="hudFile">SMITH-7-40.png</b></div>
+          <div><span class="k">MODE</span> <b>RGB (PNG)</b></div>
+          <div><span class="k">SIZE</span> <b>18.0" × 22.8"</b></div>
+          <div><span class="k">DPI</span> <b class="accent">300</b></div>
+          <div style="margin-top:5px;border-top:1px solid #35322A;padding-top:5px">
+            <div><span class="sw" id="hudSw"></span><b id="hudHex">#F2C200</b></div>
+            <div><span class="k">RGB</span> <b id="hudRgb">242,194,0</b></div>
+            <div><span class="k">CMYK</span> <b id="hudCmyk">0,20,100,5</b></div>
+          </div>
+        </div>
+
+        <svg id="jersey" viewBox="0 0 600 760" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="cloth" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#3B3F52"/><stop offset="1" stop-color="#23273A"/>
+            </linearGradient>
+          </defs>
+          <!-- safe-area guides -->
+          <rect x="132" y="150" width="336" height="470" fill="none" stroke="#97FC78" stroke-opacity=".18" stroke-dasharray="4 6"/>
+          <path id="body" d="M150 62 L245 62 C258 108 342 108 355 62 L450 62 L562 142 L498 238 L462 196 L472 706 Q300 730 128 706 L138 196 L102 238 L38 142 Z"
+                fill="url(#cloth)" stroke="#0C0B09" stroke-width="2"/>
+          <path d="M245 62 C258 108 342 108 355 62" fill="none" stroke="#0C0B09" stroke-width="6" stroke-opacity=".5"/>
+          <text id="tName" x="300" y="300" text-anchor="middle" font-family="'Archivo Black',sans-serif"
+                font-size="72" letter-spacing="2" paint-order="stroke" stroke-linejoin="round"></text>
+          <text id="tNum" x="300" y="520" text-anchor="middle" font-family="'Archivo Black',sans-serif"
+                font-size="200" letter-spacing="4" paint-order="stroke" stroke-linejoin="round"></text>
+        </svg>
+
+        <div class="bleed" id="bleed">⚠ Text exceeds print box — enable Squash</div>
+      </div>
+
+      <div class="deck">
+        <label class="fld"><span>Player name</span><input type="text" id="iName" value="CHANDRASEKHAR" maxlength="18" spellcheck="false"></label>
+        <label class="fld"><span>Number</span><input type="text" id="iNum" value="10" maxlength="3" spellcheck="false"></label>
+        <div class="fld"><span>Name ink / outline</span>
+          <div class="swatches">
+            <input type="color" id="cName" value="#F2C200" title="Name fill">
+            <input type="color" id="cNameO" value="#0C0B09" title="Name outline">
+            <span style="font-family:var(--mono);font-size:10px;color:#5F5B51">click → OS eyedropper</span>
+          </div>
+        </div>
+        <div class="fld"><span>Number ink / outline</span>
+          <div class="swatches">
+            <input type="color" id="cNum" value="#F6F4EF" title="Number fill">
+            <input type="color" id="cNumO" value="#D6006E" title="Number outline">
+            <span style="font-family:var(--mono);font-size:10px;color:#5F5B51">outline 0–8 px</span>
+          </div>
+        </div>
+        <div class="toggles">
+          <label class="tg on" id="tgSquash"><input type="checkbox" checked><span class="box"></span>Squash long text</label>
+          <label class="tg" id="tgFlip"><input type="checkbox"><span class="box"></span>Flip name / number</label>
+          <label class="tg on" id="tgOutline"><input type="checkbox" checked><span class="box"></span>Outline</label>
+        </div>
+        <p class="hint">↑ These are the real switches from the app. Type a long name with <b style="color:#97FC78">Squash</b> off and watch it bleed off the panel — that's the bug this software exists to prevent.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ THE MATH ============ -->
+<section class="panel" id="math">
+  <i class="crop tl"></i><i class="crop tr"></i>
+  <div class="lbl"><b>02</b> Why 30 shirts is not 30 files</div>
+  <div class="math">
+    <div>
+      <h2>Roster in.<br>Panels out.</h2>
+      <p class="lede" style="margin-top:12px">Backs are unique per player. Fronts and sleeves aren't — they only vary by <b>size</b>. So the app generates one front per size, labelled with the quantity, instead of 30 identical files. Edit the roster and watch the sheet recount.</p>
+      <textarea id="roster" spellcheck="false">Size,Name,Number,SleeveType
+40,CHANDRA,10,Half
+44,RODRIGUEZ,88,Full
+38,SMITH,7,None
+40,OKAFOR,23,Half
+32,JD,99,Half
+44,LI,4,Full
+38,MÜLLER,12,None
+40,PATEL,1,Half</textarea>
+      <p class="fine" style="margin-top:14px"><span class="dot">●</span> Same parser as the app: <b>.csv</b>, <b>.xlsx</b>, <b>.xls</b>, <b>.xlsm</b> — macros and all.</p>
+    </div>
+
+    <div class="tally">
+      <div class="tally-h"><span>Production sheet</span><span id="tSizes">5 sizes · 8 players</span></div>
+      <div class="row"><span class="n" id="nBack">08</span><span class="t"><b>Back panels</b>one per player — unique name + number, never batched</span></div>
+      <div class="files" id="fBack"></div>
+      <div class="row"><span class="n" id="nFront">04</span><span class="t"><b>Front panels</b>one per size, filename carries the quantity</span></div>
+      <div class="files" id="fFront"></div>
+      <div class="row"><span class="n" id="nSleeve">04</span><span class="t"><b>Sleeve panels</b>one per size, skipped for <code>None</code></span></div>
+      <div class="files" id="fSleeve"></div>
+      <div class="row sum"><span class="n" id="nTotal">16</span><span class="t"><b>Files to rip</b><span id="saved">14 identical fronts never generated</span></span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SPEC SHEET ============ -->
+<section class="panel">
+  <i class="crop tl"></i><i class="crop tr"></i>
+  <div class="lbl"><b>03</b> Spec sheet</div>
+  <div class="specs">
+    <div class="spec"><span class="no">3.1</span>
+      <h3>Eyedropper, in the canvas</h3>
+      <p>Pull a colour straight off the template artwork. A 5× pixelated magnifier follows the cursor with live <b>HEX / RGB / CMYK</b> readouts. DPI-independent — no cursor drift at 125% or 150% Windows scaling.</p></div>
+    <div class="spec"><span class="no">3.2</span>
+      <h3>Squash, don't bleed</h3>
+      <p><code>CHANDRASEKHAR</code> and <code>JD</code> land in the same print box. Long names compress horizontally instead of running off the shoulder seam.</p></div>
+    <div class="spec"><span class="no">3.3</span>
+      <h3>Client profiles</h3>
+      <p>Sizes 20–60 for Body, Half Sleeve and Full Sleeve — dimensions in inches, margins, fonts, colours — saved under a customer's name. Next order is one click, not one afternoon.</p></div>
+    <div class="spec"><span class="no">3.4</span>
+      <h3>Template HUD</h3>
+      <p>The preview tells you what you actually loaded: filename, <code>CMYK (JPEG)</code> vs <code>RGB (PNG)</code>, real physical size in inches, and the embedded DPI — before you commit 40 files to the rip.</p></div>
+    <div class="spec"><span class="no">3.5</span>
+      <h3>Excel straight in</h3>
+      <p>Drop the shop's existing <code>.xlsm</code> in. No CSV export dance, no encoding roulette — multi-encoding detection with fallbacks.</p></div>
+    <div class="spec"><span class="no">3.6</span>
+      <h3>Custom fonts &amp; Unicode</h3>
+      <p>Load any <code>.ttf</code>. Devanagari fallbacks included, so Hindi and Marathi names render instead of turning into boxes.</p></div>
+  </div>
+</section>
+
+<!-- ============ INSTALL ============ -->
+<section class="panel" id="install">
+  <i class="crop tl"></i><i class="crop tr"></i>
+  <div class="lbl"><b>04</b> Make ready</div>
+  <div class="out">
+    <div class="l">
+      <h2>Take it for a run</h2>
+      <p class="big">3 days<br>free</p>
+      <p style="color:var(--ink-soft);font-size:15px;line-height:1.6;max-width:36ch">Full software, every feature, no watermark. Print a real order with it. If it saves you the afternoon, licence the machine.</p>
+      <div class="cta-row" style="margin-top:26px">
+        <a class="btn btn-1" href="https://github.com/jerseyfactorypro/jersey-factory-pro/releases/latest" style="box-shadow:5px 5px 0 var(--magenta)">Download v1.5 (.exe)</a>
+      </div>
+      <p class="fine" style="margin-top:18px">Windows 10 / 11 · 64-bit · no Python needed</p>
+    </div>
+    <div class="r">
+      <h2>House rules</h2>
+      <div class="reqs">
+        <div><b>Offline</b> — no cloud, no upload, no telemetry on your rosters.</div>
+        <div><b>Per-machine licence</b> — hardware-locked, tamper-checked.</div>
+        <div><b>Clock honest</b> — rolling the system date back trips the guard.</div>
+        <div><b>Output</b> — PNG / JPEG at the template's native DPI.</div>
+        <div><b>Renewal</b> — 30-day warning inside the app.</div>
+      </div>
+      <p style="font-family:var(--mono);font-size:12px;color:#8A8577;margin-top:22px;line-height:1.7">
+        Licence keys and shop pricing:<br>
+        <a href="https://github.com/jerseyfactorypro/jersey-factory-pro/issues/new" style="color:#97FC78;text-decoration:none;border-bottom:1px solid #3B4A32">open a request →</a>
+      </p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <span class="colophon"><i style="background:var(--cyan)"></i><i style="background:var(--magenta)"></i><i style="background:var(--yellow)"></i><i style="background:var(--press)"></i>
+  &nbsp;Jersey Factory Pro v1.5 — built for the people running the press.</span>
+  <span><a href="https://github.com/jerseyfactorypro/jersey-factory-pro">Repository</a> · <a href="https://github.com/jerseyfactorypro/jersey-factory-pro/blob/master/USER_GUIDE.md">User guide</a> · <a href="https://github.com/jerseyfactorypro/jersey-factory-pro/blob/master/CHANGELOG.md">Changelog</a></span>
+</footer>
+</main>
+</div>
+
+<script>
+/* ---------- live back-panel proof ---------- */
+const $ = s => document.querySelector(s);
+const BOX = 336;                        // printable width, matches the dashed safe area
+const tName = $('#tName'), tNum = $('#tNum');
+const bleed = $('#bleed');
+
+const state = {squash:true, flip:false, outline:true};
+
+function cmyk(hex){
+  const r=parseInt(hex.slice(1,3),16)/255, g=parseInt(hex.slice(3,5),16)/255, b=parseInt(hex.slice(5,7),16)/255;
+  const k=1-Math.max(r,g,b);
+  if(k===1) return [0,0,0,100];
+  const f=v=>Math.round(((1-v-k)/(1-k))*100);
+  return [f(r),f(g),f(b),Math.round(k*100)];
+}
+function rgb(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
+
+function fit(el, txt, maxW){
+  el.removeAttribute('textLength'); el.removeAttribute('lengthAdjust');
+  el.textContent = txt;
+  const w = el.getComputedTextLength();
+  if(w <= maxW || !txt) return false;
+  if(state.squash){                     // native SVG horizontal squash — same trick the app uses
+    el.setAttribute('textLength', maxW);
+    el.setAttribute('lengthAdjust','spacingAndGlyphs');
+    return false;
+  }
+  return true;                           // overflowing, squash disabled → bleed
+}
+
+function render(){
+  const name = ($('#iName').value || '').toUpperCase();
+  const num  = ($('#iNum').value || '').replace(/\D/g,'');
+  const nameY = state.flip ? 560 : 300, numY = state.flip ? 340 : 520;
+
+  tName.setAttribute('y', nameY); tNum.setAttribute('y', numY);
+  tName.setAttribute('font-size', 72); tNum.setAttribute('font-size', 200);
+
+  const ow = state.outline ? 8 : 0;
+  tName.setAttribute('fill', $('#cName').value);
+  tName.setAttribute('stroke', $('#cNameO').value);
+  tName.setAttribute('stroke-width', ow);
+  tNum.setAttribute('fill', $('#cNum').value);
+  tNum.setAttribute('stroke', $('#cNumO').value);
+  tNum.setAttribute('stroke-width', ow ? ow + 2 : 0);
+
+  const over = fit(tName, name, BOX) | fit(tNum, num, BOX - 40);
+
+  bleed.classList.toggle('on', !!over || (state.squash && name.length > 9));
+  bleed.classList.toggle('ok', !over && state.squash && name.length > 9);
+  bleed.textContent = over
+    ? '⚠ Text exceeds print box — enable Squash'
+    : '✓ Squashed to fit — ' + (name.length || 0) + ' chars inside the box';
+
+  // HUD
+  const hex = $('#cName').value.toUpperCase();
+  $('#hudSw').style.background = hex;
+  $('#hudHex').textContent = hex;
+  $('#hudRgb').textContent = rgb(hex).join(',');
+  $('#hudCmyk').textContent = cmyk(hex).join(',');
+  $('#hudFile').textContent = (name.replace(/[^A-Z0-9]/g,'') || 'PLAYER') + '-' + (num || '0') + '-40.png';
+}
+
+['#iName','#iNum','#cName','#cNameO','#cNum','#cNumO'].forEach(s => {
+  $(s).addEventListener('input', render);
+});
+[['#tgSquash','squash'],['#tgFlip','flip'],['#tgOutline','outline']].forEach(([sel,key])=>{
+  const el = $(sel);
+  el.addEventListener('change', () => {
+    state[key] = el.querySelector('input').checked;
+    el.classList.toggle('on', state[key]);
+    render();
+  });
+});
+
+/* ---------- roster → production sheet ---------- */
+function tally(){
+  const lines = $('#roster').value.trim().split(/\r?\n/).filter(Boolean);
+  const rows = lines
+    .filter((l,i) => !(i===0 && /size/i.test(l.split(',')[0])))
+    .map(l => l.split(',').map(c => c.trim()))
+    .filter(c => c[0]);
+
+  const frontSizes = [...new Set(rows.map(r => r[0]))];
+  const sleeve = {};
+  rows.forEach(r => {
+    const t = (r[3] || 'None').toLowerCase();
+    if(t === 'none') return;
+    sleeve[r[0]] = (sleeve[r[0]] || 0) + 2;      // pair per shirt
+  });
+  const frontQty = {};
+  rows.forEach(r => frontQty[r[0]] = (frontQty[r[0]] || 0) + 1);
+
+  const backs = rows.length, fronts = frontSizes.length, sleeves = Object.keys(sleeve).length;
+  const pad = n => String(n).padStart(2,'0');
+
+  $('#nBack').textContent   = pad(backs);
+  $('#nFront').textContent  = pad(fronts);
+  $('#nSleeve').textContent = pad(sleeves);
+  $('#nTotal').textContent  = pad(backs + fronts + sleeves);
+  $('#tSizes').textContent  = frontSizes.length + ' sizes · ' + backs + ' players';
+  $('#saved').textContent   = Math.max(0, backs - fronts) + ' identical fronts never generated';
+
+  const chips = (host, arr, cls) => {
+    const shown = arr.slice(0, 8);
+    host.innerHTML = shown.map(t => `<span class="chip ${cls}">${t}</span>`).join('')
+      + (arr.length > 8 ? `<span class="chip more">+${arr.length - 8} more</span>` : '')
+      || '<span class="chip more">— none —</span>';
+  };
+  chips($('#fBack'), rows.map(r => `${(r[1]||'?').toUpperCase()}-${r[2]||0}-${r[0]}.png`), 'b');
+  chips($('#fFront'), frontSizes.map(s => `${s}-${frontQty[s]}.png`), 'f');
+  chips($('#fSleeve'), Object.keys(sleeve).map(s => `${s}-${sleeve[s]}.png`), 's');
+}
+$('#roster').addEventListener('input', tally);
+
+document.fonts.ready.then(() => { render(); tally(); });
+render(); tally();
+</script>
+</body>
+</html>
